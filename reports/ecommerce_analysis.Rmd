@@ -1,0 +1,346 @@
+---
+title: "2024年国内电商用户行为分析报告"
+subtitle: "Domestic E-commerce — 多维用户画像与平台对比分析"
+author: "Gary"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    highlight: tango
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    code_folding: show
+    code_download: true
+    df_print: paged
+    self_contained: true
+---
+
+<style>
+  body { font-family: "Microsoft YaHei", "Segoe UI", sans-serif; }
+  h1 { font-size: 28px; color: #2c3e50; border-bottom: 3px solid #E60012; padding-bottom: 8px; margin-top: 40px; }
+  h2 { font-size: 22px; color: #2c3e50; border-bottom: 1px solid #dce4ec; padding-bottom: 6px; margin-top: 32px; }
+  h3 { font-size: 18px; color: #34495e; margin-top: 24px; }
+  .callout { padding: 16px 20px; margin: 20px 0; border-radius: 6px; border-left: 4px solid; font-size: 14px; }
+  .callout-insight { background: #fff5f0; border-color: #FF6A00; }
+  .callout-info    { background: #f0f4ff; border-color: #E60012; }
+  .callout strong  { color: #2c3e50; }
+</style>
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
+                       fig.align = "center", fig.width = 10, fig.height = 6)
+rm(list = ls())
+```
+
+```{r packages, warning=FALSE, message=FALSE}
+library(tidyverse)
+library(ggplot2)
+library(dplyr)
+library(cowplot)
+library(gridExtra)
+library(knitr)
+library(kableExtra)
+library(scales)
+
+# Source project functions
+lapply(list.files("../src/R", full.names = TRUE, pattern = "\\.R$"), source)
+use_ecom_theme(12)
+```
+
+# 1. 项目概述
+
+## (1) 数据来源
+
+本报告基于 **2024年国内电商脱敏数据集**，涵盖 6 大主流电商平台（拼多多、1688、天猫、淘宝、苏宁易购、京东）的 1,000 条交易记录。数据包含用户画像（性别、年龄、城市）、商品信息（名称、品类、单价）及交易详情（时间、数量、金额）。
+
+## (2) 分析目标
+
+| 模块 | 分析内容 | 方法 |
+|------|---------|------|
+| **数据概览** | 数据清洗、关键指标 | 描述统计 |
+| **用户画像** | 性别/年龄/城市分布 | 柱状图 + 交叉分析 |
+| **平台对比** | 6 大平台交易量/额/客单价 | 多维对比 |
+| **品类分析** | 7 大品类偏好、价格区间 | 排名 + 热力图 |
+| **时间分析** | 月度/星期/时段趋势 | 时间序列 |
+| **统计建模** | 高消费客户预测 | 逻辑回归 |
+
+---
+
+# 2. 数据概览
+
+```{r load_data}
+df <- load_ecom_data("../data/raw/ecommerce_2024_raw.csv")
+```
+
+```{r summary_table}
+summary_tbl <- build_summary(df)
+kbl(summary_tbl, booktabs = TRUE, caption = "数据集关键指标") %>%
+  kable_classic(full_width = TRUE, html_font = "\"Microsoft YaHei\"") %>%
+  row_spec(0, bold = TRUE, color = "white", background = "#2c3e50") %>%
+  column_spec(1, bold = TRUE)
+```
+
+```{r callout_overview, results='asis'}
+knitr::asis_output(sprintf(
+  '<div class="callout callout-insight"><strong>📊 数据快照</strong><br>
+  共 <b>%s</b> 条交易 | <b>%s</b> 个用户 | 复购率仅 <b>%.1f%%</b> |
+  总交易额 <b>¥%s</b> | 客单价中位数 <b>¥%.2f</b></div>',
+  nrow(df), n_distinct(df$UserID),
+  n_distinct(df$UserID[duplicated(df$UserID)]) / n_distinct(df$UserID) * 100,
+  format(round(sum(df$TotalAmount)), big.mark = ","),
+  median(df$TotalAmount)
+))
+```
+
+**数据解读**：1,000 条交易来自 950 个独立用户，复购率仅 5%，说明平台用户以一次性购买为主。总交易额约 ¥827 万，客单价中位数 ¥4,746——中位数远高于 UK Retail 的 £11.80，反映国内电商以中高客单价品类为主（电子产品拉高了整体水平）。
+
+---
+
+# 3. 用户画像分析
+
+## (1) 性别分布
+
+```{r gender_plot, fig.width=8, fig.height=5}
+plot_gender_dist(df)
+```
+
+**解读**：男女比例基本均衡（507:493），没有显著性别偏差，说明数据集覆盖全面。
+
+## (2) 年龄分布
+
+```{r age_plot, fig.width=10, fig.height=5}
+plot_age_dist(df)
+```
+
+**解读**：年龄分布呈均匀扩散，18-65 岁全覆盖，中位数约 41 岁。26-35 岁和 46-55 岁两个年龄段略高，对应"年轻白领"和"中年家庭消费"两个核心客群。
+
+## (3) 城市分布
+
+```{r city_plot, fig.width=10, fig.height=6}
+plot_top_cities(df)
+```
+
+**解读**：上海（104单）和重庆（102单）领跑，新一线城市（苏州、武汉、天津、南京）表现强劲——这些城市消费力强、电商渗透率高。一线城市中广州（76单）高于北京（69单）。
+
+## (4) 品类 × 性别交叉
+
+```{r cat_gender, fig.width=9, fig.height=5.5}
+plot_category_gender(df)
+```
+
+**解读**：美妆品类女性偏好明显（57% vs 43%），电子产品男性略占优（55% vs 45%）。家居、书籍、运动品类性别分布较均衡。
+
+---
+
+# 4. 平台对比分析
+
+## (1) 六平台综合对比
+
+```{r platform_compare, fig.width=11, fig.height=10}
+plot_platform_compare(df)
+```
+
+**解读**：拼多多交易量最高（180单），但京东客单价最高（¥6,011），体现京东在3C/家电等高客单价品类的优势。1688 客单价最低（¥3,466），符合 B2B 批发平台的定位。
+
+## (2) 平台 × 品类偏好
+
+```{r plat_cat, fig.width=11, fig.height=5.5}
+plot_platform_category(df)
+```
+
+**解读**：京东以电子产品见长（占其收入的 16.3%），拼多多品类分布最均匀。1688 的图书占比偏高，可能与大宗采购相关。
+
+---
+
+# 5. 品类分析
+
+## (1) 品类交易额排名
+
+```{r cat_revenue, fig.width=10, fig.height=5.5}
+plot_category_revenue(df)
+```
+
+## (2) 品类单价分布
+
+```{r cat_price, fig.width=11, fig.height=5.5}
+plot_category_price(df)
+```
+
+**解读**：电子产品交易额最高（¥172万），同时单价中位数也最高（¥3,258）——高客单价 + 高频次驱动。家居品类交易量最大（157单），但单价较低。书籍单价最低（中位数约 ¥100），为典型的"走量"品类。
+
+---
+
+# 6. 时间分析
+
+```{r temporal, fig.width=11, fig.height=5}
+plot_monthly_trend(df)
+```
+
+```{r dow_plot, fig.width=9, fig.height=4.5}
+df %>%
+  count(DayOfWeek) %>%
+  ggplot(aes(x = DayOfWeek, y = n, fill = DayOfWeek)) +
+  geom_bar(stat = "identity", alpha = 0.85, width = 0.65) +
+  geom_text(aes(label = n), vjust = -0.5, size = 4.2, fontface = "bold") +
+  scale_fill_manual(values = rep(pal_ecom, 2)) +
+  labs(title = "星期分布", x = "", y = "订单数") +
+  theme(legend.position = "none")
+```
+
+```{r hour_plot, fig.width=9, fig.height=4.5}
+df %>%
+  count(Hour) %>%
+  ggplot(aes(x = Hour, y = n)) +
+  geom_bar(stat = "identity", fill = pal_ecom[2], alpha = 0.82, width = 0.7) +
+  geom_line(aes(group = 1), color = pal_ecom[1], linewidth = 1.2) +
+  labs(title = "时段分布", x = "小时", y = "订单数")
+```
+
+**解读**：月度趋势较平稳，3 月和 11 月有小高峰（分别对应三八节和双十一预热）。周日交易量略低——与 UK 数据不同，中国电商周末也活跃。时段集中在上午 10-12 点和下午 14-16 点，典型的日间购物模式。
+
+---
+
+# 7. 统计建模 — 高消费预测
+
+## (1) 特征工程
+
+```{r model_prep}
+model_data <- df %>%
+  mutate(
+    IsHighSpend = ifelse(TotalAmount > median(TotalAmount), 1, 0),
+    Gender_M    = ifelse(Gender == "男", 1, 0),
+    IsWeekend   = ifelse(DayOfWeek %in% c("Saturday", "Sunday"), 1, 0)
+  ) %>%
+  select(IsHighSpend, Gender_M, Age, Platform, Category,
+         Hour, IsWeekend, Quantity)
+
+# One-hot encode platform and category
+model_data <- model_data %>%
+  mutate(
+    平台_京东 = ifelse(Platform == "京东", 1, 0),
+    平台_天猫 = ifelse(Platform == "天猫", 1, 0),
+    品类_电子 = ifelse(Category == "电子产品", 1, 0),
+    品类_美妆 = ifelse(Category == "美妆", 1, 0)
+  )
+```
+
+## (2) 逻辑回归模型
+
+```{r model_fit}
+baseline <- glm(IsHighSpend ~ Gender_M + Age + Hour + IsWeekend + Quantity +
+                平台_京东 + 平台_天猫 + 品类_电子 + 品类_美妆,
+                data = model_data, family = binomial(link = "logit"))
+
+optimal <- MASS::stepAIC(baseline, direction = "both", trace = FALSE)
+
+# Odds ratios
+coef_df <- tibble(
+  Variable = names(coef(optimal)),
+  OR       = exp(coef(optimal)),
+  P        = summary(optimal)$coefficients[, 4]
+) %>%
+  mutate(
+    Sig = case_when(P < 0.001 ~ "***", P < 0.01 ~ "**", P < 0.05 ~ "*", TRUE ~ ""),
+    Direction = ifelse(OR > 1, "↑ 高消费", "↓ 高消费")
+  ) %>%
+  filter(Variable != "(Intercept)")
+```
+
+```{r model_table}
+kbl(coef_df %>% select(Variable, OR, P, Sig, Direction),
+    booktabs = TRUE, digits = c(0, 2, 4, 0, 0),
+    col.names = c("变量","优势比","p值","","方向"),
+    caption = "高消费预测 — 逻辑回归结果") %>%
+  kable_classic(full_width = TRUE, html_font = "\"Microsoft YaHei\"") %>%
+  row_spec(0, bold = TRUE, color = "white", background = "#2c3e50") %>%
+  column_spec(1, bold = TRUE)
+```
+
+```{r model_perf}
+model_data$Prob <- predict(optimal, type = "response")
+model_data$Pred <- ifelse(model_data$Prob > 0.5, 1, 0)
+
+cm <- table(Actual = model_data$IsHighSpend, Predicted = model_data$Pred)
+acc <- round(sum(diag(cm)) / sum(cm) * 100, 1)
+
+ggplot(model_data, aes(x = Prob, fill = factor(IsHighSpend))) +
+  geom_density(alpha = 0.65, adjust = 1.2) +
+  scale_fill_manual(values = c("0" = "#DCD3FF", "1" = "#FF6A00"),
+                    labels = c("低消费", "高消费")) +
+  geom_vline(xintercept = 0.5, linetype = "dashed", color = "grey50", linewidth = 1.3) +
+  labs(title = "高消费预测概率分布",
+       subtitle = paste0("准确率: ", acc, "% | 阈值 = 0.5"),
+       x = "P(高消费)", y = "密度", fill = "实际类型")
+```
+
+```{r callout_model, results='asis'}
+top_pred <- coef_df %>% filter(Sig == "***") %>% slice_max(OR, n = 1)
+knitr::asis_output(sprintf(
+  '<div class="callout callout-insight"><strong>🔍 关键发现</strong><br>
+  最强预测因子：<b>%s</b>（OR = %.1f×, p %s）。购买数量每增加 1 件，高消费概率显著上升。品类_电子（OR > 1）和 平台_京东 也是正向预测因子，与品类单价分布分析一致。</div>',
+  top_pred$Variable[1], top_pred$OR[1], ifelse(top_pred$Sig[1] == "***", "< 0.001", "—")))
+```
+
+---
+
+# 8. 结论与建议
+
+基于以上分析，提炼 **5 条可执行业务建议**：
+
+### 结论 1：京东 × 电子产品 = 高价值阵地
+
+**数据事实**：京东客单价 ¥6,011（六大平台最高），电子产品交易额 ¥172 万（七大品类最高）。逻辑回归中 `品类_电子` 和 `平台_京东` 均为正向预测因子。
+
+**业务建议**：在京东加大电子品类广告投放，针对男性用户（电子品类偏好 55%）做精准推荐，目标将电子品类交易额占比从当前水平再提升 15%。
+
+### 结论 2：女性 × 美妆 = 精准营销黄金组合
+
+**数据事实**：女性在美妆品类占比 57%，美妆品类交易量 154 单（第二高）。品类×性别热力图显示这是最显著的性别偏好差异。
+
+**业务建议**：在天猫和淘宝平台针对 26-35 岁女性用户推送美妆新品，搭配"买二赠一"或"满 ¥500 减 ¥50"活动，提升美妆品类复购率。
+
+### 结论 3：新一线城市是增长引擎
+
+**数据事实**：上海、重庆、苏州、武汉、天津位列交易量 Top 5——新一线城市表现不输一线。重庆（102单）以微弱差距仅次于上海（104单）。
+
+**业务建议**：在重庆、武汉、杭州等新一线城市增加本地仓储，缩短配送时效至次日达，提升转化。预算分配从"一线独占"调整为"一线 + 新一线 6:4"。
+
+### 结论 4：复购率仅 5% — 用户留存是最大短板
+
+**数据事实**：950 人中仅 50 人复购（5.3%）。对比 UK Retail 的回头客占比（约 70%），国内电商单次购买问题极为严重。
+
+**业务建议**：
+- 首单后 7 天内推送品类相邻商品（如买卫衣 → 推荐牛仔裤）
+- 建立会员积分体系（消费 ¥1 = 1 积分，500 积分兑换免邮券）
+- 针对 30 天未复购用户自动触发定向优惠券
+
+### 结论 5：拼多多交易量最大但客单价最低 — 分层运营
+
+**数据事实**：拼多多交易量最高（180 单）但客单价仅 ¥3,820（倒数第二）。
+
+**业务建议**：拼多多适合"走量型"品类（家居、书籍），京东/天猫适合"高客单价型"品类（电子、美妆）。按品类×平台矩阵分配运营资源，而非所有品类在所有平台均匀投放。
+
+---
+
+# 9. 附录
+
+```{r platform_summary_table}
+kbl(build_platform_summary(df), booktabs = TRUE,
+    caption = "平台维度汇总") %>%
+  kable_classic(full_width = TRUE, html_font = "\"Microsoft YaHei\"") %>%
+  row_spec(0, bold = TRUE, color = "white", background = "#2c3e50")
+```
+
+```{r category_summary_table}
+kbl(build_category_summary(df), booktabs = TRUE,
+    caption = "品类维度汇总") %>%
+  kable_classic(full_width = TRUE, html_font = "\"Microsoft YaHei\"") %>%
+  row_spec(0, bold = TRUE, color = "white", background = "#2c3e50")
+```
+
+```{r session_info}
+sessionInfo()
+```
