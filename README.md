@@ -50,7 +50,7 @@ Rscript -e "rmarkdown::render('reports/ecommerce_analysis.Rmd')"
 
 ```r
 install.packages(c("tidyverse","ggplot2","dplyr","cowplot","gridExtra",
-                    "knitr","kableExtra","scales","MASS"))
+                    "knitr","kableExtra","scales","MASS","maps","mapproj"))
 ```
 
 ---
@@ -76,7 +76,7 @@ install.packages(c("tidyverse","ggplot2","dplyr","cowplot","gridExtra",
 | 2 | 用户画像 | 性别/年龄分布 + 城市排名 + 品类×性别热力图 |
 | 3 | 平台对比 | 交易量/额/客单价三维对比 + 平台×品类交叉 |
 | 4 | 品类分析 | 交易额排名 + 单价箱线图 |
-| 5 | 时间分析 | 月度趋势 + 星期/时段分布 |
+| 5 | 时间序列分析 | 月度交易额/订单量趋势 + 时段分布 |
 | 6 | 统计建模 | Logistic Regression + stepAIC |
 
 ---

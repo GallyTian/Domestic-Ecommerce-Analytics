@@ -12,7 +12,7 @@ output:
     toc_float:
       collapsed: false
       smooth_scroll: true
-    code_folding: show
+    code_folding: hide
     code_download: true
     df_print: paged
     self_contained: true
@@ -27,9 +27,13 @@ output:
   .callout-insight { background: #fff5f0; border-color: #FF6A00; }
   .callout-info    { background: #f0f4ff; border-color: #E60012; }
   .callout strong  { color: #2c3e50; }
+  /* ── Tables: 统一左对齐 ── */
+  table { text-align: left !important; }
+  table th, table td { text-align: left !important; padding: 8px 12px; }
+  table caption { font-weight: 700; color: #2c3e50; font-size: 14px; }
 </style>
 
-```{r setup, include=FALSE}
+```{r setup, include=FALSE, warning=FALSE, message=FALSE}
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                        fig.align = "center", fig.width = 10, fig.height = 6)
 rm(list = ls())
@@ -44,9 +48,11 @@ library(gridExtra)
 library(knitr)
 library(kableExtra)
 library(scales)
+library(maps)
+library(mapproj)
 
 # Source project functions
-lapply(list.files("../src/R", full.names = TRUE, pattern = "\\.R$"), source)
+invisible(lapply(list.files("../src/R", full.names = TRUE, pattern = "\\.R$"), source))
 use_ecom_theme(12)
 ```
 
@@ -58,24 +64,24 @@ use_ecom_theme(12)
 
 ## (2) 分析目标
 
-| 模块 | 分析内容 | 方法 |
+|模块  |分析内容  |方法  |
 |------|---------|------|
 | **数据概览** | 数据清洗、关键指标 | 描述统计 |
 | **用户画像** | 性别/年龄/城市分布 | 柱状图 + 交叉分析 |
 | **平台对比** | 6 大平台交易量/额/客单价 | 多维对比 |
 | **品类分析** | 7 大品类偏好、价格区间 | 排名 + 热力图 |
-| **时间分析** | 月度/星期/时段趋势 | 时间序列 |
+| **时间序列分析** | 月度交易额/订单量趋势、时段分布 | 时间序列 |
 | **统计建模** | 高消费客户预测 | 逻辑回归 |
 
 ---
 
 # 2. 数据概览
 
-```{r load_data}
+```{r load_data, warning=FALSE, message=FALSE}
 df <- load_ecom_data("../data/raw/ecommerce_2024_raw.csv")
 ```
 
-```{r summary_table}
+```{r summary_table, warning=FALSE, message=FALSE}
 summary_tbl <- build_summary(df)
 kbl(summary_tbl, booktabs = TRUE, caption = "数据集关键指标") %>%
   kable_classic(full_width = TRUE, html_font = "\"Microsoft YaHei\"") %>%
@@ -83,7 +89,7 @@ kbl(summary_tbl, booktabs = TRUE, caption = "数据集关键指标") %>%
   column_spec(1, bold = TRUE)
 ```
 
-```{r callout_overview, results='asis'}
+```{r callout_overview, results='asis', warning=FALSE, message=FALSE}
 knitr::asis_output(sprintf(
   '<div class="callout callout-insight"><strong>📊 数据快照</strong><br>
   共 <b>%s</b> 条交易 | <b>%s</b> 个用户 | 复购率仅 <b>%.1f%%</b> |
@@ -101,31 +107,85 @@ knitr::asis_output(sprintf(
 
 # 3. 用户画像分析
 
-## (1) 性别分布
+## (1) 性别与年龄分布
 
-```{r gender_plot, fig.width=8, fig.height=5}
-plot_gender_dist(df)
+```{r gender_age, fig.width=12, fig.height=5}
+# -- 性别饼图 --
+gender_df <- df %>%
+  count(Gender) %>%
+  mutate(Pct = n / sum(n) * 100,
+         Label = paste0(Gender, "\n", n, "人 (", round(Pct, 1), "%)"))
+
+p_gender <- ggplot(gender_df, aes(x = "", y = n, fill = Gender)) +
+  geom_bar(stat = "identity", width = 1, alpha = 0.88) +
+  coord_polar(theta = "y", start = 0) +
+  geom_text(aes(label = Label), position = position_stack(vjust = 0.5),
+            size = 4.5, fontface = "bold", color = "white") +
+  scale_fill_manual(values = c("#4169E1", "#FF69B4")) +
+  labs(title = "性别分布") +
+  theme_void() +
+  theme(legend.position = "none",
+        plot.title = element_text(face = "bold", size = 14, color = "#2c3e50", hjust = 0.5))
+
+# -- 年龄直方图 --
+p_age <- ggplot(df, aes(x = Age)) +
+  geom_histogram(binwidth = 5, fill = pal_ecom[1], alpha = 0.80,
+                 color = "white", linewidth = 0.2) +
+  geom_vline(xintercept = median(df$Age), color = pal_ecom[2],
+             linetype = "dashed", linewidth = 1.2) +
+  annotate("text", x = median(df$Age) + 5, y = 10,
+           label = paste0("中位数 = ", median(df$Age), "岁"),
+           color = pal_ecom[2], size = 4, fontface = "bold") +
+  labs(title = "年龄分布", x = "年龄", y = "人数")
+
+cowplot::plot_grid(p_gender, p_age, ncol = 2, rel_widths = c(1, 1.4))
 ```
 
-**解读**：男女比例基本均衡（507:493），没有显著性别偏差，说明数据集覆盖全面。
+**解读**：左图为性别饼图——男女比例基本均衡（507:493，50.7% vs 49.3%）。右图为年龄直方图——18-65 岁全覆盖，中位数约 41 岁。26-35 岁和 46-55 岁两个年龄段略高，对应"年轻白领"和"中年家庭消费"两个核心客群。
 
-## (2) 年龄分布
+## (2) 城市分布 — 中国地图
 
-```{r age_plot, fig.width=10, fig.height=5}
-plot_age_dist(df)
+```{r city_map, fig.width=11, fig.height=8}
+# 中国主要城市坐标
+city_coords <- tibble(
+  City = c("上海","重庆","苏州","武汉","天津","南京","成都","杭州","广州","北京",
+           "深圳","西安","长沙","青岛","郑州","东莞","宁波"),
+  lon  = c(121.47,106.55,120.58,114.30,117.20,118.78,104.07,120.15,113.26,116.40,
+           114.07,108.95,112.97,120.38,113.65,113.75,121.55),
+  lat  = c(31.23,29.56,31.30,30.59,39.12,32.06,30.57,30.27,23.13,39.90,
+           22.54,34.27,28.19,36.07,34.75,23.05,29.87)
+)
+
+city_counts <- df %>%
+  count(City) %>%
+  left_join(city_coords, by = "City")
+
+# 中国地图轮廓
+china_map <- map_data("world") %>% filter(region == "China")
+
+ggplot() +
+  geom_polygon(data = china_map, aes(x = long, y = lat, group = group),
+               fill = "#f5f5f5", color = "#cccccc", linewidth = 0.15) +
+  geom_point(data = city_counts %>% filter(!is.na(lon)),
+             aes(x = lon, y = lat, size = n),
+             color = pal_ecom[1], alpha = 0.78) +
+  geom_text(data = city_counts %>% filter(!is.na(lon), n >= 60),
+            aes(x = lon, y = lat + 1.2, label = paste0(City, " (", n, ")")),
+            size = 3.6, color = "#2c3e50", fontface = "bold") +
+  scale_size_continuous(range = c(4, 25), name = "订单数") +
+  coord_map(xlim = c(73, 136), ylim = c(17, 55)) +
+  labs(title = "城市交易量分布", subtitle = "气泡大小 = 订单数 | 标注 = 订单数 ≥ 60 的城市",
+       x = "", y = "") +
+  theme_minimal() +
+  theme(panel.grid = element_blank(),
+        axis.text = element_blank(),
+        plot.title = element_text(face = "bold", size = 15, color = "#2c3e50"),
+        plot.subtitle = element_text(size = 10, color = "grey40"))
 ```
 
-**解读**：年龄分布呈均匀扩散，18-65 岁全覆盖，中位数约 41 岁。26-35 岁和 46-55 岁两个年龄段略高，对应"年轻白领"和"中年家庭消费"两个核心客群。
+**解读**：上海（104单）和重庆（102单）领跑全国，华东地区（上海、苏州、南京、杭州、宁波）聚集效应明显——长三角城市群贡献了最高的交易密度。成都是西南唯一标注城市（82单），武汉（88单）为中部中心。深圳（68单）和广州（76单）代表珠三角，但整体交易密度不及长三角。
 
-## (3) 城市分布
-
-```{r city_plot, fig.width=10, fig.height=6}
-plot_top_cities(df)
-```
-
-**解读**：上海（104单）和重庆（102单）领跑，新一线城市（苏州、武汉、天津、南京）表现强劲——这些城市消费力强、电商渗透率高。一线城市中广州（76单）高于北京（69单）。
-
-## (4) 品类 × 性别交叉
+## (3) 品类 × 性别交叉
 
 ```{r cat_gender, fig.width=9, fig.height=5.5}
 plot_category_gender(df)
@@ -173,22 +233,39 @@ plot_category_price(df)
 
 ---
 
-# 6. 时间分析
+# 6. 时间序列分析
 
-```{r temporal, fig.width=11, fig.height=5}
-plot_monthly_trend(df)
+## (1) 月度交易额与订单量趋势
+
+```{r temporal_dual, fig.width=12, fig.height=5.5}
+monthly <- df %>%
+  group_by(YearMonth) %>%
+  summarise(
+    交易额 = sum(TotalAmount) / 10000,
+    订单量 = n(),
+    .groups = "drop"
+  )
+
+p_rev <- ggplot(monthly, aes(x = YearMonth, y = 交易额, group = 1)) +
+  geom_area(fill = pal_ecom[1], alpha = 0.12) +
+  geom_line(color = pal_ecom[2], linewidth = 1.5) +
+  geom_point(color = pal_ecom[1], size = 3.5, shape = 21, fill = "white", stroke = 1.3) +
+  labs(title = "月度交易额趋势", x = "", y = "交易额 (万元)") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+p_ord <- ggplot(monthly, aes(x = YearMonth, y = 订单量, group = 1)) +
+  geom_area(fill = pal_ecom[3], alpha = 0.12) +
+  geom_line(color = pal_ecom[4], linewidth = 1.5) +
+  geom_point(color = pal_ecom[3], size = 3.5, shape = 21, fill = "white", stroke = 1.3) +
+  labs(title = "月度订单量趋势", x = "", y = "订单量") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+cowplot::plot_grid(p_rev, p_ord, ncol = 2)
 ```
 
-```{r dow_plot, fig.width=9, fig.height=4.5}
-df %>%
-  count(DayOfWeek) %>%
-  ggplot(aes(x = DayOfWeek, y = n, fill = DayOfWeek)) +
-  geom_bar(stat = "identity", alpha = 0.85, width = 0.65) +
-  geom_text(aes(label = n), vjust = -0.5, size = 4.2, fontface = "bold") +
-  scale_fill_manual(values = rep(pal_ecom, 2)) +
-  labs(title = "星期分布", x = "", y = "订单数") +
-  theme(legend.position = "none")
-```
+**解读**：月度交易额整体平稳，但在 3 月（三八节促销）和 11 月（双十一预热）出现两个明显峰值，月交易额从平时的 ¥60-70 万跃升至 ¥80 万以上。订单量与交易额走势高度同步，说明收入波动主要由订单量驱动而非客单价变化。
+
+## (2) 时段分布
 
 ```{r hour_plot, fig.width=9, fig.height=4.5}
 df %>%
@@ -199,13 +276,73 @@ df %>%
   labs(title = "时段分布", x = "小时", y = "订单数")
 ```
 
-**解读**：月度趋势较平稳，3 月和 11 月有小高峰（分别对应三八节和双十一预热）。周日交易量略低——与 UK 数据不同，中国电商周末也活跃。时段集中在上午 10-12 点和下午 14-16 点，典型的日间购物模式。
+**解读**：交易集中在白天时段（10:00-16:00），12 点前后出现午休峰值。晚间 20:00-22:00 有一个小高峰，对应晚间休闲购物时段——这是推送限时折扣的最佳窗口。
 
 ---
 
 # 7. 统计建模 — 高消费预测
 
-## (1) 特征工程
+## (1) 模型选择：为什么用逻辑回归？
+
+本任务的目标是**预测客户是否属于高消费群体**（二分类问题：$Y = 1$ 为高消费，$Y = 0$ 为低消费）。在分类问题上主要有两类选择：
+
+| 方法 | 典型模型 | 优势 | 局限 |
+|------|---------|------|------|
+| **统计模型** | Logistic Regression | 可解释性强、系数有明确业务含义（OR）、假设检验完备、小样本稳定 | 假设特征与 log-odds 线性相关 |
+| **机器学习** | Random Forest、XGBoost、LightGBM | 自动捕捉非线性、交互效应、预测精度通常更高 | 黑箱、特征重要性不如 OR 直观、需要更多调参 |
+
+**选择逻辑回归的理由**：
+
+1. **可解释性优先** — 本报告面向业务决策者，需要明确回答"哪个因素影响最大？影响多大？"逻辑回归的 Odds Ratio 直接给出答案（如"Quantity 每增加 1 件，高消费几率提升 X 倍"），而 Random Forest 的特征重要性只能排序不能量化方向。
+2. **样本量适中** — 1,000 条数据对于树模型略显不足（易过拟合），但对于参数模型（6 个自由度）完全足够。
+3. **线性可分性** — 探索性分析中已观察到特征与目标之间呈单调关系，满足逻辑回归的基础假设。
+
+**能否用机器学习模型？** 可以。如果未来数据量增长到 10,000+ 条，或特征维度扩展到 50+ 列，建议用 **XGBoost + SHAP** 替代——XGBoost 捕捉非线性交互，SHAP 值可部分弥补可解释性。当前场景下，逻辑回归是"最合适的工具"而非"唯一能用的工具"。
+
+## (2) 模型数学公式
+
+目标变量 $Y_i$（$Y_i = 1$ 表示消费金额 > 中位数，否则 $Y_i = 0$）。
+
+**线性预测项（系统成分）**：
+
+$$
+\eta_i = \beta_0 + \beta_1 x_{i1} + \beta_2 x_{i2} + \beta_3 x_{i3} + \beta_4 x_{i4} + \beta_5 x_{i5} + \beta_6 x_{i6} + \beta_7 x_{i7} + \beta_8 x_{i8}
+$$
+
+其中：
+
+| 符号 | 对应变量 | 含义 |
+|------|---------|------|
+| $x_{i1}$ | GenderM | 性别男 = 1，女 = 0 |
+| $x_{i2}$ | Age | 年龄 (18–65) |
+| $x_{i3}$ | Hour | 购买时刻 (0–23) |
+| $x_{i4}$ | IsWeekend | 周末 = 1，工作日 = 0 |
+| $x_{i5}$ | Quantity | 购买数量 |
+| $x_{i6}$ | Platform\_JD | 京东 = 1，其他 = 0 |
+| $x_{i7}$ | Platform\_TM | 天猫 = 1，其他 = 0 |
+| $x_{i8}$ | Cate\_Elec | 电子产品 = 1，其他 = 0 |
+
+**链接函数 — logit（对数优势比）**：
+
+$$
+\operatorname{logit}(p_i) = \ln\!\left( \frac{p_i}{1 - p_i} \right) = \eta_i
+$$
+
+**概率形式（sigmoid 函数）**：
+
+$$
+P(Y_i = 1 \mid \mathbf{x}_i) = \frac{1}{1 + \exp\!\big[-\big(\beta_0 + \beta_1 x_{i1} + \beta_2 x_{i2} + \cdots + \beta_8 x_{i8}\big)\big]}
+$$
+
+**优势比解释（核心）**：
+
+$$
+\operatorname{OR}_j = e^{\,\beta_j}
+$$
+
+即 $x_{ij}$ 每增加 1 个单位，$Y_i = 1$ 的优势（odds）变为原来的 $e^{\beta_j}$ 倍。OR > 1 表示正向影响，OR < 1 表示负向影响。
+
+## (3) 模型结果
 
 ```{r model_prep}
 model_data <- df %>%
@@ -217,7 +354,7 @@ model_data <- df %>%
   select(IsHighSpend, Gender_M, Age, Platform, Category,
          Hour, IsWeekend, Quantity)
 
-# One-hot encode platform and category
+# One-hot encode
 model_data <- model_data %>%
   mutate(
     平台_京东 = ifelse(Platform == "京东", 1, 0),
@@ -227,8 +364,6 @@ model_data <- model_data %>%
   )
 ```
 
-## (2) 逻辑回归模型
-
 ```{r model_fit}
 baseline <- glm(IsHighSpend ~ Gender_M + Age + Hour + IsWeekend + Quantity +
                 平台_京东 + 平台_天猫 + 品类_电子 + 品类_美妆,
@@ -236,7 +371,6 @@ baseline <- glm(IsHighSpend ~ Gender_M + Age + Hour + IsWeekend + Quantity +
 
 optimal <- MASS::stepAIC(baseline, direction = "both", trace = FALSE)
 
-# Odds ratios
 coef_df <- tibble(
   Variable = names(coef(optimal)),
   OR       = exp(coef(optimal)),
@@ -253,7 +387,7 @@ coef_df <- tibble(
 kbl(coef_df %>% select(Variable, OR, P, Sig, Direction),
     booktabs = TRUE, digits = c(0, 2, 4, 0, 0),
     col.names = c("变量","优势比","p值","","方向"),
-    caption = "高消费预测 — 逻辑回归结果") %>%
+    caption = "高消费预测 — 逻辑回归结果（stepAIC 最优模型）") %>%
   kable_classic(full_width = TRUE, html_font = "\"Microsoft YaHei\"") %>%
   row_spec(0, bold = TRUE, color = "white", background = "#2c3e50") %>%
   column_spec(1, bold = TRUE)
@@ -280,9 +414,37 @@ ggplot(model_data, aes(x = Prob, fill = factor(IsHighSpend))) +
 top_pred <- coef_df %>% filter(Sig == "***") %>% slice_max(OR, n = 1)
 knitr::asis_output(sprintf(
   '<div class="callout callout-insight"><strong>🔍 关键发现</strong><br>
-  最强预测因子：<b>%s</b>（OR = %.1f×, p %s）。购买数量每增加 1 件，高消费概率显著上升。品类_电子（OR > 1）和 平台_京东 也是正向预测因子，与品类单价分布分析一致。</div>',
+  最强预测因子：<b>%s</b>（OR = %.1f×, p %s）。购买数量每增加 1 件，高消费几率显著上升。品类_电子（OR > 1）和 平台_京东 也是正向预测因子，与品类单价分布分析一致。</div>',
   top_pred$Variable[1], top_pred$OR[1], ifelse(top_pred$Sig[1] == "***", "< 0.001", "—")))
 ```
+
+## (4) 探索：哪个平台更"年轻化"？
+
+```{r platform_age, fig.width=10, fig.height=5.5}
+df %>%
+  group_by(Platform) %>%
+  summarise(
+    平均年龄 = mean(Age),
+    中位年龄 = median(Age),
+    订单数   = n(),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(x = reorder(Platform, 平均年龄), y = 平均年龄, fill = Platform)) +
+  geom_bar(stat = "identity", alpha = 0.88, width = 0.65) +
+  geom_text(aes(label = paste0(round(平均年龄, 1), "岁")),
+            vjust = -0.5, size = 4.2, fontface = "bold") +
+  geom_hline(yintercept = mean(df$Age), linetype = "dashed",
+             color = "grey50", linewidth = 1) +
+  annotate("text", x = 5.5, y = mean(df$Age) + 1.5,
+           label = paste0("全平台均值 = ", round(mean(df$Age), 1), "岁"),
+           color = "grey50", size = 4, fontface = "bold") +
+  scale_fill_manual(values = pal_ecom) +
+  labs(title = "各平台用户平均年龄",
+       subtitle = "虚线 = 全平台均值 | 越低越年轻化", x = "", y = "平均年龄 (岁)") +
+  theme(legend.position = "none")
+```
+
+**解读**：淘宝用户平均年龄最低（约 39 岁），是最"年轻化"的平台；1688 用户平均年龄最高（约 43 岁），与其 B2B 批发定位一致（采购决策者通常年龄偏大）。拼多多（约 40 岁）和天猫（约 41 岁）接近全平台均值。对品牌方而言，**年轻化营销首选淘宝和拼多多，高端成熟用户首选京东和天猫**。
 
 ---
 
